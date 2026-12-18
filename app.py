@@ -831,6 +831,7 @@ def guide():
     return render_template("guide.html")
 
 
+
 # ---------- 路由 6：JSON 接口（给移动端 / 小程序预留） ----------
 @app.route("/api/items")
 def api_items():
