@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}注册{% endblock %}
+{% block content %}
+<div class="auth-layout">
+    <section class="form-card auth-card">
+        <p class="eyebrow eyebrow-dark">CREATE AN ACCOUNT</p>
+        <h1>注册一个账号</h1>
+        <p class="auth-lead">用账号记录你的发布和认领，后续编辑、审核与通知功能也会基于这个身份展开。</p>
+
+        {% if errors %}
+        <div class="form-alert" role="alert">
+            <strong>还有 {{ errors|length }} 项需要修改</strong>
+            <span>请查看下方标红的提示，修改后重新提交。</span>
+        </div>
+        {% endif %}
+
+        <form class="auth-form" method="post" action="{{ url_for('register') }}" novalidate>
+            <input type="hidden" name="next" value="{{ next }}">
+
+            <div class="field{% if errors.username %} has-error{% endif %}">
+                <label for="username">用户名 <span class="req">*</span></label>
+                <input class="input" id="username" name="username" type="text" value="{{ form.username }}"
+                       placeholder="例如：xiaoming_2026" minlength="3" maxlength="20"
+                       autocomplete="username" autofocus required
+                       {% if errors.username %}aria-invalid="true" aria-describedby="username-error"{% endif %}>
+                <p class="field-hint">3–20 位，以字母开头，可包含字母、数字和下划线；登录时使用。</p>
+                {% if errors.username %}<p class="field-error" id="username-error">{{ errors.username }}</p>{% endif %}
+            </div>
+
+            <div class="field{% if errors.display_name %} has-error{% endif %}">
+                <label for="display_name">显示称呼 <span class="req">*</span></label>
+                <input class="input" id="display_name" name="display_name" type="text" value="{{ form.display_name }}"
+                       placeholder="例如：小明同学" minlength="2" maxlength="20" autocomplete="name" required
+                       {% if errors.display_name %}aria-invalid="true" aria-describedby="display-name-error"{% endif %}>
+                <p class="field-hint">2–20 个字符，会作为默认的发布者 / 认领人称呼展示。</p>
+                {% if errors.display_name %}<p class="field-error" id="display-name-error">{{ errors.display_name }}</p>{% endif %}
+            </div>
+
+            <div class="field-row">
+                <div class="field{% if errors.password %} has-error{% endif %}">
+                    <label for="password">密码 <span class="req">*</span></label>
+                    <input class="input" id="password" name="password" type="password"
+                           placeholder="至少 8 位，包含字母和数字"
+                           minlength="8" maxlength="128" autocomplete="new-password" required
+                           {% if errors.password %}aria-invalid="true" aria-describedby="password-error"{% endif %}>
+                    {% if errors.password %}<p class="field-error" id="password-error">{{ errors.password }}</p>{% endif %}
+                </div>
+                <div class="field{% if errors.password_confirm %} has-error{% endif %}">
+                    <label for="password_confirm">确认密码 <span class="req">*</span></label>
+                    <input class="input" id="password_confirm" name="password_confirm" type="password"
+                           placeholder="请再次输入密码"
+                           maxlength="128" autocomplete="new-password" required
+                           {% if errors.password_confirm %}aria-invalid="true" aria-describedby="password-confirm-error"{% endif %}>
+                    {% if errors.password_confirm %}<p class="field-error" id="password-confirm-error">{{ errors.password_confirm }}</p>{% endif %}
+                </div>
+            </div>
+            <p class="field-hint">密码至少 8 位，需同时包含字母和数字；确认密码需与密码一致。</p>
+
+            <div class="form-actions auth-actions">
+                <button class="btn btn-primary btn-lg" type="submit">注册并进入个人中心 <span aria-hidden="true">→</span></button>
+                <a class="btn btn-ghost" href="{{ url_for('login', next=next) if next else url_for('login') }}">已有账号？去登录</a>
+            </div>
+        </form>
+
+        <p class="form-privacy">密码会以哈希形式保存；显示称呼会展示在你发布或登记的信息中。</p>
+    </section>
+
+    <aside class="tip-stack" aria-label="注册说明">
+        <div class="tip-card">
+            <p class="card-kicker">为什么注册</p>
+            <h2>一个账号，记录每一次热心</h2>
+            <ul class="mini-list mini-list-check">
+                <li>发布的信息会自动归入“我的发布”。</li>
+                <li>提交的认领 / 归还登记会归入“我的认领”。</li>
+                <li>收藏的信息会集中显示在“我的收藏”。</li>
+            </ul>
+        </div>
+        <div class="tip-card tip-card-warm">
+            <p class="card-kicker">隐私提示</p>
+            <h3>不要使用真实敏感信息作为用户名</h3>
+            <p class="side-tip">用户名和显示称呼会用于账号识别与信息展示，请不要使用身份证号、银行卡号或常用密码。</p>
+        </div>
+    </aside>
+</div>
+{% endblock %}

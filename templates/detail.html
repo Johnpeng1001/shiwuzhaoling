@@ -12,7 +12,23 @@
                 <span class="badge badge-{{ item.type }}">{{ meta.label }}</span>
                 <span class="badge badge-status-{{ item.status }}">{{ status_label(item) }}</span>
             </div>
-            <span class="detail-created">发布于 {{ item.created_at }}</span>
+            <div class="detail-topline-right">
+                <span class="detail-created">发布于 {{ item.created_at }}</span>
+                {% if current_user %}
+                <form class="favorite-form" method="post" action="{{ url_for('toggle_favorite', item_id=item.id) }}">
+                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                    <button class="btn btn-favorite{% if is_favorite %} is-active{% endif %}" type="submit"
+                            aria-pressed="{{ 'true' if is_favorite else 'false' }}">
+                        <span aria-hidden="true">{{ '★' if is_favorite else '☆' }}</span>
+                        {{ '已收藏' if is_favorite else '收藏' }}
+                    </button>
+                </form>
+                {% else %}
+                <a class="btn btn-favorite" href="{{ url_for('login', next=request.full_path) }}">
+                    <span aria-hidden="true">☆</span> 登录后收藏
+                </a>
+                {% endif %}
+            </div>
         </div>
 
         <h1>{{ item.title }}</h1>
@@ -90,6 +106,16 @@
 
     <aside class="side-stack" aria-label="操作与联系信息">
         {% if item.status == 'open' %}
+        {% if current_user and item.user_id == current_user.id %}
+        <div class="action-card action-card-own">
+            <p class="eyebrow">YOUR POST</p>
+            <h2>这是你发布的信息</h2>
+            <p>请等待其他同学认领或归还。你可以在个人中心查看这条信息的登记情况。</p>
+            <a class="btn btn-light btn-block" href="{{ url_for('profile') }}#my-posts">
+                前往个人中心 <span aria-hidden="true">→</span>
+            </a>
+        </div>
+        {% else %}
         <div class="action-card">
             <p class="eyebrow">READY TO CLAIM?</p>
             <h2>{{ meta.ask_title }}</h2>
@@ -97,8 +123,9 @@
             <a class="btn btn-primary btn-block" href="{{ url_for('claim', item_id=item.id) }}">
                 {{ meta.action }} <span aria-hidden="true">→</span>
             </a>
-            <p class="action-note">提交后请主动联系发布者，系统不会自动发送短信通知。</p>
+            <p class="action-note">提交后请主动联系发布者，系统不会自动发送短信通知。登录后可在个人中心查看登记记录。</p>
         </div>
+        {% endif %}
 
         <div class="side-card">
             <p class="card-kicker">联系发布者</p>

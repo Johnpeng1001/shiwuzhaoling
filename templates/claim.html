@@ -29,6 +29,7 @@
         {% endif %}
 
         <form method="post" action="{{ url_for('claim', item_id=item.id) }}" novalidate>
+            <input type="hidden" name="next" value="{{ url_for('claim', item_id=item.id) }}">
             <div class="form-block">
                 <div class="form-block-head">
                     <span class="step-number">01</span>
@@ -44,6 +45,7 @@
                         <input class="input" id="claimant_name" name="claimant_name" type="text" value="{{ form.claimant_name }}"
                                placeholder="例如：林同学" minlength="2" maxlength="20" autocomplete="name" required
                                {% if errors.claimant_name %}aria-invalid="true" aria-describedby="claimant-error"{% endif %}>
+                        <p class="field-hint">默认使用当前账号的显示称呼，可按需修改。</p>
                         {% if errors.claimant_name %}<p class="field-error" id="claimant-error">{{ errors.claimant_name }}</p>{% endif %}
                     </div>
                     <div class="field{% if errors.student_id %} has-error{% endif %}">
@@ -115,7 +117,7 @@
                 <button class="btn btn-primary btn-lg" type="submit">提交{{ meta.claim_title }} <span aria-hidden="true">→</span></button>
                 <a class="btn btn-ghost" href="{{ url_for('detail', item_id=item.id) }}">返回详情</a>
             </div>
-            <p class="form-privacy">提交后这条信息会立即标记为“{{ meta.done_label }}”，并展示你的称呼与联系方式，方便双方完成线下交接。</p>
+            <p class="form-privacy">提交后这条信息会立即标记为“{{ meta.done_label }}”，并展示你的称呼与联系方式，方便双方完成线下交接。本次登记会关联到当前账号，可在个人中心“我的认领”查看。</p>
         </form>
     </div>
 

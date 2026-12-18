@@ -33,8 +33,23 @@
                    href="{{ url_for('index') }}">失物广场</a>
                 <a class="nav-link{% if request.endpoint == 'guide' %} is-active{% endif %}"
                    href="{{ url_for('guide') }}">认领指南</a>
+                {% if current_user %}
                 <a class="btn btn-nav{% if request.endpoint == 'publish' %} is-active{% endif %}"
                    href="{{ url_for('publish') }}"><span aria-hidden="true">＋</span> 发布信息</a>
+                <a class="user-chip{% if request.endpoint == 'profile' %} is-active{% endif %}"
+                   href="{{ url_for('profile') }}" title="进入个人中心" aria-label="个人中心：{{ current_user.display_name }}">
+                    <span class="user-chip-avatar" aria-hidden="true">{{ current_user.display_name[:1] }}</span>
+                    <span class="user-chip-name">{{ current_user.display_name }}</span>
+                </a>
+                <form class="logout-form" method="post" action="{{ url_for('logout') }}">
+                    <button class="logout-btn" type="submit">退出</button>
+                </form>
+                {% else %}
+                <a class="nav-link{% if request.endpoint == 'login' %} is-active{% endif %}"
+                   href="{{ url_for('login') }}">登录</a>
+                <a class="btn btn-nav{% if request.endpoint == 'register' %} is-active{% endif %}"
+                   href="{{ url_for('register') }}">注册</a>
+                {% endif %}
             </nav>
         </div>
     </header>
