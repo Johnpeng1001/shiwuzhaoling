@@ -755,6 +755,7 @@ def publish():
     )
 
 
+
 # ---------- 路由 4：认领 / 归还登记（GET 显示表单 / POST 提交） ----------
 @app.route("/claim/<int:item_id>", methods=["GET", "POST"])
 @login_required
