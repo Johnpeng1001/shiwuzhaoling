@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}登录{% endblock %}
+{% block content %}
+<div class="auth-layout">
+    <section class="form-card auth-card">
+        <p class="eyebrow eyebrow-dark">WELCOME BACK</p>
+        <h1>登录你的账号</h1>
+        <p class="auth-lead">登录后可以发布信息、认领失物，并在个人中心统一查看自己的记录。</p>
+
+        {% if errors.form %}
+        <div class="form-alert" role="alert">
+            <strong>{{ errors.form }}</strong>
+            <span>请重新输入用户名和密码。</span>
+        </div>
+        {% endif %}
+
+        <form class="auth-form" method="post" action="{{ url_for('login') }}" novalidate>
+            <input type="hidden" name="next" value="{{ next }}">
+            <div class="field{% if errors.username %} has-error{% endif %}">
+                <label for="username">用户名 <span class="req">*</span></label>
+                <input class="input" id="username" name="username" type="text" value="{{ form.username }}"
+                       placeholder="请输入用户名" autocomplete="username" autofocus required
+                       {% if errors.username %}aria-invalid="true" aria-describedby="username-error"{% endif %}>
+                {% if errors.username %}<p class="field-error" id="username-error">{{ errors.username }}</p>{% endif %}
+            </div>
+
+            <div class="field{% if errors.password %} has-error{% endif %}">
+                <label for="password">密码 <span class="req">*</span></label>
+                <input class="input" id="password" name="password" type="password"
+                       placeholder="请输入密码" autocomplete="current-password" required
+                       {% if errors.password %}aria-invalid="true" aria-describedby="password-error"{% endif %}>
+                {% if errors.password %}<p class="field-error" id="password-error">{{ errors.password }}</p>{% endif %}
+            </div>
+
+            <div class="form-actions auth-actions">
+                <button class="btn btn-primary btn-lg" type="submit">登录 <span aria-hidden="true">→</span></button>
+                <a class="btn btn-ghost" href="{{ url_for('register', next=next) if next else url_for('register') }}">还没有账号？去注册</a>
+            </div>
+        </form>
+
+        <p class="form-privacy">密码使用哈希算法加密存储，系统不会保存明文密码。</p>
+    </section>
+
+    <aside class="tip-stack" aria-label="账号说明">
+        <div class="tip-card">
+            <p class="card-kicker">登录后可以</p>
+            <h2>管理你的失物招领记录</h2>
+            <ul class="mini-list mini-list-check">
+                <li>发布拾物招领或寻物启事。</li>
+                <li>提交认领 / 归还登记。</li>
+                <li>在个人中心查看我的发布、我的认领和我的收藏。</li>
+            </ul>
+        </div>
+        <div class="tip-card tip-card-warm">
+            <p class="card-kicker">账号安全</p>
+            <h3>请使用独立密码</h3>
+            <p class="side-tip">不要与其他网站使用相同密码。退出登录后，本机浏览器会清除当前登录状态。</p>
+        </div>
+    </aside>
+</div>
+{% endblock %}

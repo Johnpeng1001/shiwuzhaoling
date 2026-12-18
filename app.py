@@ -3,10 +3,11 @@
 
 功能：
     1. 失物广场：搜索、按类型 / 分类 / 状态筛选
-    2. 发布拾物招领或寻物启事（服务端表单校验）
-    3. 查看详情，提交认领 / 归还登记（服务端表单校验）
-    4. 登记后自动更新信息状态，并保留认领记录
-    5. JSON 接口：/api/items、/api/items/<id>
+    2. 用户注册、登录、退出，密码哈希存储
+    3. 发布拾物招领或寻物启事（服务端表单校验，需登录）
+    4. 查看详情，提交认领 / 归还登记（服务端表单校验，需登录）
+    5. 个人中心：我的发布、我的认领、我的收藏
+    6. JSON 接口：/api/items、/api/items/<id>
 
 运行方法：
     pip install -r requirements.txt
@@ -19,14 +20,17 @@ import re
 import threading
 import uuid
 from datetime import date, datetime
+from functools import wraps
 
-from flask import (Flask, abort, flash, jsonify, redirect, render_template,
-                   request, url_for)
+from flask import (Flask, abort, flash, g, jsonify, redirect, render_template,
+                   request, session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 ITEMS_FILE = os.path.join(DATA_DIR, "items.json")
 CLAIMS_FILE = os.path.join(DATA_DIR, "claims.json")
+USERS_FILE = os.path.join(DATA_DIR, "users.json")
 
 app = Flask(__name__)
 # flash 消息需要 secret key；正式部署时请通过环境变量 SECRET_KEY 覆盖。
@@ -81,6 +85,9 @@ PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
 WECHAT_RE = re.compile(r"^[A-Za-z][-_A-Za-z0-9]{5,19}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 STUDENT_ID_RE = re.compile(r"^[A-Za-z0-9]{6,20}$")
+USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{2,19}$")
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
 
 
 # ---------- 数据读写（与 demo_cuc_events 相同的 JSON 文件思路） ----------
@@ -165,6 +172,76 @@ def status_label(item):
     return meta["done_label"] if item.get("status") == "claimed" else meta["wait_label"]
 
 
+# ---------- 用户与登录状态 ----------
+def find_user(users, user_id):
+    """按用户编号查找账号，找不到返回 None。"""
+    return next((user for user in users if user.get("id") == user_id), None)
+
+
+def find_user_by_username(users, username):
+    """按用户名查找账号，用户名不区分大小写。"""
+    normalized = (username or "").strip().lower()
+    return next(
+        (user for user in users if str(user.get("username", "")).lower() == normalized),
+        None,
+    )
+
+
+def public_user(user):
+    """返回可以传给模板的用户信息，绝不包含密码哈希。"""
+    if user is None:
+        return None
+    return {
+        "id": user.get("id"),
+        "username": user.get("username", ""),
+        "display_name": user.get("display_name", ""),
+        "created_at": user.get("created_at", ""),
+        "favorites": list(user.get("favorites", [])),
+    }
+
+
+def safe_next_url(target):
+    """只允许站内相对路径，避免登录后被重定向到外部网站。"""
+    if not target or not isinstance(target, str):
+        return None
+    if not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return None
+    if "\r" in target or "\n" in target:
+        return None
+    return target
+
+
+def login_required(view):
+    """需要登录的视图装饰器；未登录时带上 next 参数跳到登录页。"""
+    @wraps(view)
+    def wrapped_view(*args, **kwargs):
+        if g.get("user") is None:
+            target = safe_next_url(request.values.get("next"))
+            if target is None and request.method == "GET":
+                target = request.full_path.rstrip("?")
+            flash("请先登录后再继续操作。", "info")
+            if target:
+                return redirect(url_for("login", next=target))
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+    return wrapped_view
+
+
+@app.before_request
+def load_logged_in_user():
+    """每个请求开始时，根据 session 里的用户编号加载当前用户。"""
+    g.user = None
+    if request.endpoint == "static":
+        return
+    user_id = session.get("user_id")
+    if user_id is None:
+        return
+    users = load_json(USERS_FILE, [])
+    g.user = find_user(users, user_id)
+    if g.user is None:
+        session.pop("user_id", None)
+
+
 def parse_filters(args):
     """从查询参数中读取筛选条件，忽略不在白名单里的值。"""
     item_type = (args.get("type") or "").strip()
@@ -223,7 +300,7 @@ def contact_error(contact_type, contact):
     return ""
 
 
-def blank_publish_form():
+def blank_publish_form(user=None):
     return {
         "type": "found",
         "title": "",
@@ -231,15 +308,15 @@ def blank_publish_form():
         "location": "",
         "event_date": date.today().isoformat(),
         "description": "",
-        "publisher_name": "",
+        "publisher_name": user["display_name"] if user else "",
         "contact_type": "phone",
         "contact": "",
     }
 
 
-def blank_claim_form():
+def blank_claim_form(user=None):
     return {
-        "claimant_name": "",
+        "claimant_name": user["display_name"] if user else "",
         "student_id": "",
         "contact_type": "phone",
         "contact": "",
@@ -367,6 +444,55 @@ def validate_claim(form):
     return values, errors
 
 
+def validate_registration(form):
+    """校验注册表单，返回可回填的数据和错误字典；不回填密码。"""
+    username = (form.get("username") or "").strip().lower()
+    display_name = (form.get("display_name") or "").strip()
+    password = form.get("password") or ""
+    password_confirm = form.get("password_confirm") or ""
+    errors = {}
+
+    if not username:
+        errors["username"] = "请输入用户名。"
+    elif not USERNAME_RE.fullmatch(username):
+        errors["username"] = "用户名应为 3–20 位，以字母开头，只能包含字母、数字和下划线。"
+
+    if not display_name:
+        errors["display_name"] = "请输入显示称呼。"
+    elif len(display_name) < 2:
+        errors["display_name"] = "显示称呼至少需要 2 个字符。"
+    elif len(display_name) > 20:
+        errors["display_name"] = "显示称呼不能超过 20 个字符。"
+
+    if not password:
+        errors["password"] = "请输入密码。"
+    elif len(password) < PASSWORD_MIN_LENGTH:
+        errors["password"] = "密码长度至少为 {} 位。".format(PASSWORD_MIN_LENGTH)
+    elif len(password) > PASSWORD_MAX_LENGTH:
+        errors["password"] = "密码长度不能超过 {} 位。".format(PASSWORD_MAX_LENGTH)
+    elif not (re.search(r"[A-Za-z]", password) and re.search(r"\d", password)):
+        errors["password"] = "密码需同时包含字母和数字。"
+
+    if not password_confirm:
+        errors["password_confirm"] = "请再次输入密码。"
+    elif password_confirm != password:
+        errors["password_confirm"] = "两次输入的密码不一致。"
+
+    return {"username": username, "display_name": display_name}, errors
+
+
+def validate_login(form):
+    """校验登录表单，密码只做非空检查，具体比对在路由中进行。"""
+    username = (form.get("username") or "").strip().lower()
+    password = form.get("password") or ""
+    errors = {}
+    if not username:
+        errors["username"] = "请输入用户名。"
+    if not password:
+        errors["password"] = "请输入密码。"
+    return {"username": username}, errors
+
+
 # ---------- 模板公共变量 ----------
 @app.context_processor
 def inject_globals():
@@ -375,9 +501,191 @@ def inject_globals():
         "CATEGORIES": CATEGORIES,
         "CONTACT_TYPES": CONTACT_TYPES,
         "status_label": status_label,
+        "current_user": public_user(g.get("user")),
         "today": date.today().isoformat(),
         "current_year": date.today().year,
     }
+
+
+# ---------- 账号：注册 / 登录 / 退出 ----------
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if g.user is not None:
+        return redirect(url_for("profile"))
+
+    next_url = safe_next_url(request.values.get("next"))
+
+    if request.method == "POST":
+        values, errors = validate_registration(request.form)
+        if not errors:
+            with DATA_LOCK:
+                users = load_json(USERS_FILE, [])
+                if find_user_by_username(users, values["username"]) is not None:
+                    errors["username"] = "这个用户名已被注册，请换一个。"
+                else:
+                    user = {
+                        "id": next_id(users),
+                        "username": values["username"],
+                        "display_name": values["display_name"],
+                        # 只保存密码哈希，永远不保存明文密码。
+                        "password_hash": generate_password_hash(
+                            request.form.get("password", "")
+                        ),
+                        "created_at": now_text(),
+                        "favorites": [],
+                    }
+                    users.append(user)
+                    save_json(USERS_FILE, users)
+
+        if errors:
+            flash("注册失败：请检查下面标出的内容。", "error")
+            return render_template(
+                "register.html", form=values, errors=errors, next=next_url or ""
+            )
+
+        session.clear()
+        session["user_id"] = user["id"]
+        flash("注册成功，已为你自动登录。", "success")
+        return redirect(next_url or url_for("profile"))
+
+    return render_template(
+        "register.html",
+        form={"username": "", "display_name": ""},
+        errors={},
+        next=next_url or "",
+    )
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if g.user is not None:
+        return redirect(url_for("profile"))
+
+    next_url = safe_next_url(request.values.get("next"))
+
+    if request.method == "POST":
+        values, errors = validate_login(request.form)
+        if not errors:
+            users = load_json(USERS_FILE, [])
+            user = find_user_by_username(users, values["username"])
+            if user is None or not check_password_hash(
+                user.get("password_hash", ""), request.form.get("password", "")
+            ):
+                errors["form"] = "用户名或密码错误，请重新输入。"
+
+        if errors:
+            flash("登录失败：请检查下面标出的内容。", "error")
+            return render_template(
+                "login.html", form=values, errors=errors, next=next_url or ""
+            )
+
+        session.clear()
+        session["user_id"] = user["id"]
+        flash("欢迎回来，{}！".format(user["display_name"]), "success")
+        return redirect(next_url or url_for("profile"))
+
+    return render_template(
+        "login.html", form={"username": ""}, errors={}, next=next_url or ""
+    )
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    flash("已退出登录。", "success")
+    return redirect(url_for("index"))
+
+
+# ---------- 个人中心与收藏 ----------
+@app.route("/profile")
+@login_required
+def profile():
+    users = load_json(USERS_FILE, [])
+    user = find_user(users, g.user["id"])
+    if user is None:
+        session.clear()
+        flash("登录状态已失效，请重新登录。", "info")
+        return redirect(url_for("login"))
+
+    all_items = load_json(ITEMS_FILE, [])
+    items_by_id = {item.get("id"): item for item in all_items}
+
+    my_items = [item for item in all_items if item.get("user_id") == user["id"]]
+    my_items.sort(
+        key=lambda item: (str(item.get("created_at", "")), item.get("id", 0)),
+        reverse=True,
+    )
+
+    my_claims = []
+    for claim in load_json(CLAIMS_FILE, []):
+        if claim.get("user_id") != user["id"]:
+            continue
+        item = items_by_id.get(claim.get("item_id"))
+        if item is not None:
+            my_claims.append({"claim": claim, "item": item, "meta": item_type_meta(item)})
+    my_claims.sort(
+        key=lambda row: (
+            str(row["claim"].get("created_at", "")),
+            row["claim"].get("id", 0),
+        ),
+        reverse=True,
+    )
+
+    favorites = []
+    for favorite_id in reversed(user.get("favorites", [])):
+        item = items_by_id.get(favorite_id)
+        if item is not None:
+            favorites.append(item)
+
+    return render_template(
+        "profile.html",
+        profile_user=public_user(user),
+        my_items=my_items,
+        my_claims=my_claims,
+        favorites=favorites,
+    )
+
+
+@app.route("/favorite/<int:item_id>", methods=["POST"])
+@login_required
+def toggle_favorite(item_id):
+    next_url = safe_next_url(request.form.get("next"))
+    fallback_url = url_for("detail", item_id=item_id)
+
+    with DATA_LOCK:
+        items = load_json(ITEMS_FILE, [])
+        if find_item(items, item_id) is None:
+            abort(404)
+
+        users = load_json(USERS_FILE, [])
+        user = find_user(users, g.user["id"])
+        if user is None:
+            session.clear()
+            flash("登录状态已失效，请重新登录。", "info")
+            return redirect(url_for("login", next=next_url or fallback_url))
+
+        favorite_ids = []
+        for value in user.get("favorites", []):
+            try:
+                favorite_ids.append(int(value))
+            except (TypeError, ValueError):
+                continue
+
+        if item_id in favorite_ids:
+            favorite_ids.remove(item_id)
+            added = False
+        else:
+            favorite_ids.append(item_id)
+            added = True
+
+        user["favorites"] = favorite_ids
+        save_json(USERS_FILE, users)
+
+    if added:
+        flash("已加入我的收藏。", "success")
+    else:
+        flash("已取消收藏。", "info")
+    return redirect(next_url or fallback_url)
 
 
 # ---------- 路由 1：首页 / 失物广场 ----------
@@ -407,11 +715,19 @@ def detail(item_id):
     item = find_item(items, item_id)
     if item is None:
         abort(404)
-    return render_template("detail.html", item=item, meta=item_type_meta(item))
+    user = g.get("user")
+    favorite_ids = user.get("favorites", []) if user else []
+    return render_template(
+        "detail.html",
+        item=item,
+        meta=item_type_meta(item),
+        is_favorite=item_id in favorite_ids,
+    )
 
 
 # ---------- 路由 3：发布信息（GET 显示表单 / POST 提交） ----------
 @app.route("/publish", methods=["GET", "POST"])
+@login_required
 def publish():
     if request.method == "POST":
         values, errors = validate_publish(request.form)
@@ -423,6 +739,7 @@ def publish():
             items = load_json(ITEMS_FILE, [])
             item = {
                 "id": next_id(items),
+                "user_id": g.user["id"],
                 **values,
                 "status": "open",
                 "created_at": now_text(),
@@ -433,11 +750,15 @@ def publish():
         flash("发布成功！你的信息已经出现在失物广场，感谢你的热心。", "success")
         return redirect(url_for("detail", item_id=item["id"]))
 
-    return render_template("publish.html", form=blank_publish_form(), errors={})
+    return render_template(
+        "publish.html", form=blank_publish_form(g.user), errors={}
+    )
+
 
 
 # ---------- 路由 4：认领 / 归还登记（GET 显示表单 / POST 提交） ----------
 @app.route("/claim/<int:item_id>", methods=["GET", "POST"])
+@login_required
 def claim(item_id):
     items = load_json(ITEMS_FILE, [])
     item = find_item(items, item_id)
@@ -447,6 +768,10 @@ def claim(item_id):
     meta = item_type_meta(item)
     if item.get("status") != "open":
         flash("这条信息已经完成登记，无需重复提交。", "info")
+        return redirect(url_for("detail", item_id=item_id))
+
+    if item.get("user_id") == g.user["id"]:
+        flash("不能认领自己发布的信息，请等待其他同学登记。", "error")
         return redirect(url_for("detail", item_id=item_id))
 
     if request.method == "POST":
@@ -472,6 +797,7 @@ def claim(item_id):
             claims.append({
                 "id": claim_id,
                 "item_id": item_id,
+                "user_id": g.user["id"],
                 "claimant_name": values["claimant_name"],
                 "student_id": values["student_id"],
                 "contact_type": values["contact_type"],
@@ -496,7 +822,7 @@ def claim(item_id):
         return redirect(url_for("detail", item_id=item_id))
 
     return render_template(
-        "claim.html", item=item, meta=meta, form=blank_claim_form(), errors={}
+        "claim.html", item=item, meta=meta, form=blank_claim_form(g.user), errors={}
     )
 
 
@@ -504,6 +830,7 @@ def claim(item_id):
 @app.route("/guide")
 def guide():
     return render_template("guide.html")
+
 
 
 # ---------- 路由 6：JSON 接口（给移动端 / 小程序预留） ----------
@@ -520,6 +847,7 @@ def api_items():
     })
 
 
+
 @app.route("/api/items/<int:item_id>")
 def api_item(item_id):
     items = load_json(ITEMS_FILE, [])
@@ -527,6 +855,8 @@ def api_item(item_id):
     if item is None:
         return jsonify({"code": 404, "message": "信息不存在"}), 404
     return jsonify({"code": 0, "item": item})
+
+
 
 
 # ---------- 自定义 404 页面 ----------

@@ -8,6 +8,7 @@
 </div>
 
 <form class="publish-layout" method="post" action="{{ url_for('publish') }}" novalidate>
+    <input type="hidden" name="next" value="{{ url_for('publish') }}">
     <div class="form-card">
         {% if errors %}
         <div class="form-alert" role="alert">
@@ -117,6 +118,7 @@
                     <input class="input" id="publisher_name" name="publisher_name" type="text" value="{{ form.publisher_name }}"
                            placeholder="例如：李同学" minlength="2" maxlength="20" autocomplete="name" required
                            {% if errors.publisher_name %}aria-invalid="true" aria-describedby="publisher-error"{% endif %}>
+                    <p class="field-hint">默认使用当前账号的显示称呼，可按需修改。</p>
                     {% if errors.publisher_name %}<p class="field-error" id="publisher-error">{{ errors.publisher_name }}</p>{% endif %}
                 </div>
             </div>
@@ -171,7 +173,7 @@
             <button class="btn btn-primary btn-lg" type="submit">发布到失物广场 <span aria-hidden="true">→</span></button>
             <a class="btn btn-ghost" href="{{ url_for('index') }}">先不发布</a>
         </div>
-        <p class="form-privacy">发布即表示你愿意公开上述称呼与联系方式，仅用于本次失物招领的线下交接。</p>
+        <p class="form-privacy">发布后会关联到当前账号，可在个人中心“我的发布”查看。发布即表示你愿意公开上述称呼与联系方式，仅用于本次失物招领的线下交接。</p>
     </div>
 
     <aside class="tip-stack" aria-label="发布提示">

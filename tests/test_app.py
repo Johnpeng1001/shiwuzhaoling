@@ -27,13 +27,18 @@ class LostFoundTestCase(unittest.TestCase):
         os.makedirs(self.tempdir)
         self.original_items_file = app_module.ITEMS_FILE
         self.original_claims_file = app_module.CLAIMS_FILE
+        self.original_users_file = app_module.USERS_FILE
         app_module.ITEMS_FILE = os.path.join(self.tempdir, "items.json")
         app_module.CLAIMS_FILE = os.path.join(self.tempdir, "claims.json")
+        app_module.USERS_FILE = os.path.join(self.tempdir, "users.json")
         shutil.copyfile(
             os.path.join(BASE_DIR, "data", "items.json"), app_module.ITEMS_FILE
         )
         shutil.copyfile(
             os.path.join(BASE_DIR, "data", "claims.json"), app_module.CLAIMS_FILE
+        )
+        shutil.copyfile(
+            os.path.join(BASE_DIR, "data", "users.json"), app_module.USERS_FILE
         )
         app_module.app.config.update(TESTING=True, SECRET_KEY="test-secret")
         self.client = app_module.app.test_client()
@@ -41,6 +46,7 @@ class LostFoundTestCase(unittest.TestCase):
     def tearDown(self):
         app_module.ITEMS_FILE = self.original_items_file
         app_module.CLAIMS_FILE = self.original_claims_file
+        app_module.USERS_FILE = self.original_users_file
         shutil.rmtree(self.tempdir, ignore_errors=True)
 
     # ---------- 测试辅助 ----------
@@ -53,6 +59,30 @@ class LostFoundTestCase(unittest.TestCase):
     def load_claims(self):
         return app_module.load_json(app_module.CLAIMS_FILE, [])
 
+    def load_users(self):
+        return app_module.load_json(app_module.USERS_FILE, [])
+
+    def register(self, username="testuser", display_name="测试同学",
+                 password="Testpass123", password_confirm=None, next_url=None):
+        data = {
+            "username": username,
+            "display_name": display_name,
+            "password": password,
+            "password_confirm": password if password_confirm is None else password_confirm,
+        }
+        if next_url:
+            data["next"] = next_url
+        return self.client.post("/register", data=data)
+
+    def login(self, username="testuser", password="Testpass123", next_url=None):
+        data = {"username": username, "password": password}
+        if next_url:
+            data["next"] = next_url
+        return self.client.post("/login", data=data)
+
+    def logout(self):
+        return self.client.post("/logout")
+
     def valid_publish_form(self, **overrides):
         data = {
             "type": "found",
@@ -64,6 +94,17 @@ class LostFoundTestCase(unittest.TestCase):
             "publisher_name": "测试同学",
             "contact_type": "phone",
             "contact": "13800138000",
+        }
+        data.update(overrides)
+        return data
+
+    def valid_claim_form(self, **overrides):
+        data = {
+            "claimant_name": "林同学",
+            "student_id": "20260001",
+            "contact_type": "wechat",
+            "contact": "claim_demo_01",
+            "proof": "耳机盒内侧有一道划痕，右耳耳机柄上贴着一枚小星星贴纸。",
         }
         data.update(overrides)
         return data
@@ -103,8 +144,127 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("没有找到符合条件的线索", page)
 
+    # ---------- 注册、登录、退出 ----------
+    def test_register_creates_hashed_account_and_logs_in(self):
+        response = self.register()
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/profile"))
+
+        users = self.load_users()
+        self.assertEqual(len(users), 1)
+        user = users[0]
+        self.assertEqual(user["username"], "testuser")
+        self.assertEqual(user["display_name"], "测试同学")
+        self.assertEqual(user["favorites"], [])
+        self.assertTrue(user["created_at"])
+        self.assertNotEqual(user["password_hash"], "Testpass123")
+        self.assertNotIn("Testpass123", user["password_hash"])
+        self.assertTrue(
+            app_module.check_password_hash(user["password_hash"], "Testpass123")
+        )
+
+        page = self.text(self.client.get("/profile"))
+        self.assertIn("个人中心", page)
+        self.assertIn("测试同学", page)
+        self.assertIn("我的发布", page)
+        self.assertIn("我的认领", page)
+        self.assertIn("我的收藏", page)
+
+    def test_register_rejects_duplicate_username(self):
+        self.register()
+        self.logout()
+
+        response = self.register(username="TESTUSER")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("注册失败", page)
+        self.assertIn("这个用户名已被注册", page)
+        self.assertEqual(len(self.load_users()), 1)
+
+    def test_register_validation_errors(self):
+        response = self.register(
+            username="1bad",
+            display_name="A",
+            password="short",
+            password_confirm="different",
+        )
+        page = self.text(response)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("注册失败", page)
+        self.assertIn("还有 4 项需要修改", page)
+        self.assertIn("用户名应为 3–20 位", page)
+        self.assertIn("显示称呼至少需要 2 个字符", page)
+        self.assertIn("密码长度至少为 8 位", page)
+        self.assertIn("两次输入的密码不一致", page)
+        self.assertEqual(self.load_users(), [])
+
+    def test_register_rejects_password_without_digit(self):
+        response = self.register(password="abcdefgh")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("密码需同时包含字母和数字", page)
+        self.assertEqual(self.load_users(), [])
+
+    def test_login_and_logout(self):
+        self.register()
+        self.logout()
+        self.assertEqual(self.client.get("/profile").status_code, 302)
+
+        response = self.login()
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/profile"))
+
+        page = self.text(self.client.get("/profile"))
+        self.assertIn("欢迎回来，测试同学", page)
+        self.assertIn("我的发布", page)
+
+        response = self.logout()
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/"))
+        page = self.text(self.client.get("/"))
+        self.assertIn("已退出登录", page)
+        self.assertEqual(self.client.get("/profile").status_code, 302)
+
+    def test_login_rejects_wrong_password(self):
+        self.register()
+        self.logout()
+
+        response = self.login(password="Wrongpass123")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("用户名或密码错误", page)
+        self.assertEqual(self.client.get("/profile").status_code, 302)
+
+    def test_login_redirects_only_to_safe_next(self):
+        self.register()
+        self.logout()
+
+        response = self.login(next_url="/profile#my-posts")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/profile#my-posts"))
+        self.logout()
+
+        response = self.login(next_url="//evil.example/phish")
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn("evil.example", response.headers["Location"])
+        self.assertTrue(response.headers["Location"].endswith("/profile"))
+
+    def test_protected_routes_redirect_anonymous_users(self):
+        for path in ("/publish", "/profile", "/claim/1"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 302)
+            location = response.headers["Location"]
+            self.assertIn("/login", location)
+            self.assertIn("next=", location)
+
+        response = self.client.post("/favorite/1")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+
     # ---------- 发布 ----------
     def test_publish_valid_item(self):
+        self.register()
         response = self.client.post("/publish", data=self.valid_publish_form())
         self.assertEqual(response.status_code, 302)
         self.assertIn("/item/7", response.headers["Location"])
@@ -113,6 +273,7 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(len(items), 7)
         new_item = items[-1]
         self.assertEqual(new_item["id"], 7)
+        self.assertEqual(new_item["user_id"], 1)
         self.assertEqual(new_item["title"], "测试：操场拾到一只黑色水杯")
         self.assertEqual(new_item["status"], "open")
         self.assertTrue(new_item["created_at"])
@@ -122,8 +283,10 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("测试：操场拾到一只黑色水杯", page)
         self.assertIn("发布成功", page)
+        self.assertIn("这是你发布的信息", page)
 
     def test_publish_validation_errors(self):
+        self.register()
         data = self.valid_publish_form(
             title="x",
             category="",
@@ -149,6 +312,7 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(len(self.load_items()), 6)
 
     def test_publish_rejects_tampered_options(self):
+        self.register()
         data = self.valid_publish_form(
             type="stolen", category="不存在的分类", contact_type="fax"
         )
@@ -162,22 +326,25 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(len(self.load_items()), 6)
 
     def test_publish_validates_contact_by_type(self):
+        self.register()
         data = self.valid_publish_form(contact_type="email", contact="not-an-email")
         response = self.client.post("/publish", data=data)
         self.assertEqual(response.status_code, 200)
         self.assertIn("请输入有效的邮箱地址", self.text(response))
         self.assertEqual(len(self.load_items()), 6)
 
+    def test_publish_prefills_display_name(self):
+        self.register()
+        response = self.client.get("/publish")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('name="publisher_name"', page)
+        self.assertIn('value="测试同学"', page)
+
     # ---------- 认领 / 归还 ----------
     def test_claim_marks_item_and_saves_record(self):
-        data = {
-            "claimant_name": "林同学",
-            "student_id": "20260001",
-            "contact_type": "wechat",
-            "contact": "claim_demo_01",
-            "proof": "耳机盒内侧有一道划痕，右耳耳机柄上贴着一枚小星星贴纸。",
-        }
-        response = self.client.post("/claim/1", data=data)
+        self.register()
+        response = self.client.post("/claim/1", data=self.valid_claim_form())
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.headers["Location"].endswith("/item/1"))
 
@@ -193,6 +360,7 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(len(claims), 3)
         new_claim = claims[-1]
         self.assertEqual(new_claim["item_id"], 1)
+        self.assertEqual(new_claim["user_id"], 1)
         self.assertEqual(new_claim["contact"], "claim_demo_01")
         self.assertEqual(new_claim["status"], "submitted")
 
@@ -202,13 +370,14 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertIn("claim_demo_01", page)
 
     def test_claim_validation_errors(self):
-        data = {
-            "claimant_name": "A",
-            "student_id": "123",
-            "contact_type": "phone",
-            "contact": "12345",
-            "proof": "太短了",
-        }
+        self.register()
+        data = self.valid_claim_form(
+            claimant_name="A",
+            student_id="123",
+            contact_type="phone",
+            contact="12345",
+            proof="太短了",
+        )
         response = self.client.post("/claim/2", data=data)
         page = self.text(response)
 
@@ -221,31 +390,96 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(app_module.find_item(self.load_items(), 2)["status"], "open")
         self.assertEqual(len(self.load_claims()), 2)
 
+    def test_claim_prefills_display_name(self):
+        self.register()
+        response = self.client.get("/claim/2")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("归还登记", page)
+        self.assertIn("寻找校园卡：学号尾号 0421", page)
+        self.assertIn('value="测试同学"', page)
+
     def test_claimed_item_cannot_be_claimed_again(self):
+        self.register()
         response = self.client.get("/claim/3", follow_redirects=True)
         page = self.text(response)
         self.assertEqual(response.status_code, 200)
         self.assertIn("已经完成登记，无需重复提交", page)
         self.assertEqual(len(self.load_claims()), 2)
 
-        data = {
-            "claimant_name": "另一位同学",
-            "student_id": "20260002",
-            "contact_type": "phone",
-            "contact": "13900000000",
-            "proof": "我也有一条一模一样的深蓝色围巾，末端的字母是 L。",
-        }
-        response = self.client.post("/claim/3", data=data, follow_redirects=True)
+        response = self.client.post(
+            "/claim/3",
+            data=self.valid_claim_form(
+                claimant_name="另一位同学",
+                student_id="20260002",
+                contact_type="phone",
+                contact="13900000000",
+                proof="我也有一条一模一样的深蓝色围巾，末端的字母是 L。",
+            ),
+            follow_redirects=True,
+        )
         self.assertEqual(response.status_code, 200)
         self.assertIn("已经完成登记，无需重复提交", self.text(response))
         self.assertEqual(len(self.load_claims()), 2)
 
-    def test_claim_form_page(self):
-        response = self.client.get("/claim/2")
+    def test_cannot_claim_own_item(self):
+        self.register()
+        response = self.client.post("/publish", data=self.valid_publish_form())
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.post(
+            "/claim/7", data=self.valid_claim_form(), follow_redirects=True
+        )
         page = self.text(response)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("归还登记", page)
+        self.assertIn("不能认领自己发布的信息", page)
+        self.assertEqual(app_module.find_item(self.load_items(), 7)["status"], "open")
+        self.assertEqual(len(self.load_claims()), 2)
+
+    # ---------- 收藏与个人中心 ----------
+    def test_favorite_toggle(self):
+        self.register()
+        response = self.client.post("/favorite/1", data={"next": "/item/1"})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/item/1"))
+        self.assertEqual(self.load_users()[0]["favorites"], [1])
+
+        page = self.text(self.client.get("/item/1"))
+        self.assertIn("已收藏", page)
+
+        response = self.client.post(
+            "/favorite/1", data={"next": "/item/1"}, follow_redirects=True
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("已取消收藏", self.text(response))
+        self.assertEqual(self.load_users()[0]["favorites"], [])
+
+        response = self.client.post("/favorite/999", data={"next": "/"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_profile_shows_posts_claims_and_favorites(self):
+        self.register()
+        publish_response = self.client.post("/publish", data=self.valid_publish_form())
+        self.assertEqual(publish_response.status_code, 302)
+
+        response = self.client.post("/favorite/2", data={"next": "/item/2"})
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.post(
+            "/claim/1",
+            data=self.valid_claim_form(claimant_name="测试同学"),
+        )
+        self.assertEqual(response.status_code, 302)
+
+        page = self.text(self.client.get("/profile"))
+        self.assertEqual(self.client.get("/profile").status_code, 200)
+        self.assertIn("测试：操场拾到一只黑色水杯", page)
+        self.assertIn("图书馆三楼拾到一副白色蓝牙耳机", page)
         self.assertIn("寻找校园卡：学号尾号 0421", page)
+        self.assertIn("我的发布", page)
+        self.assertIn("我的认领", page)
+        self.assertIn("我的收藏", page)
+        self.assertIn("取消收藏", page)
 
     # ---------- 详情、指南、404、API ----------
     def test_detail_page_and_404(self):
@@ -255,6 +489,7 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertIn("物品描述", page)
         self.assertIn("联系发布者", page)
         self.assertIn("我要认领", page)
+        self.assertIn("登录后收藏", page)
 
         response = self.client.get("/item/999")
         page = self.text(response)
@@ -262,8 +497,8 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertIn("这条线索走丢了", page)
         self.assertIn("404", page)
 
-        response = self.client.get("/claim/999")
-        self.assertEqual(response.status_code, 404)
+        self.register()
+        self.assertEqual(self.client.get("/claim/999").status_code, 404)
 
     def test_guide_page(self):
         response = self.client.get("/guide")
