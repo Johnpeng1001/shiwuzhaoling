@@ -11,7 +11,9 @@
     "contact_type": "wechat",
     "contact": "campus_find_demo",
     "status": "open",
-    "created_at": "2026-12-17 21:10"
+    "created_at": "2026-12-17 21:10",
+    "publisher_id": "4e8e995e57bc4f46b5c3ba4811a2ecc3",
+    "manage_code_hash": "scrypt:32768:8:1$w4n87JmQS6cVtSb7$b57784ef6c7207373ab727fc1bb861c30723d1ecf0bf747c1f6ced4c882c8e9cbf9bc88e4b03889c515f815ffe2e60b851332aff25950111a38f0e642d06c308"
   },
   {
     "id": 2,
@@ -25,7 +27,9 @@
     "contact_type": "wechat",
     "contact": "wang_demo_0421",
     "status": "open",
-    "created_at": "2026-12-18 13:05"
+    "created_at": "2026-12-18 13:05",
+    "publisher_id": "a4301cbfaaa34059a0d8fd3790cf1825",
+    "manage_code_hash": "scrypt:32768:8:1$QvViaHHZLWzZcAcF$b0249e0c670992c7b6d674cbb37e87b4c10b4b31ca6e6598e88a1e48e1e21a490db365a87fa0ba9989f1773f93336a8f2a44003c4a2b3e472c7c2ffdacf08071"
   },
   {
     "id": 3,
@@ -44,7 +48,9 @@
     "claim_id": 1,
     "claimed_by_name": "林同学",
     "claimed_contact_type": "wechat",
-    "claimed_contact": "lin_demo_2026"
+    "claimed_contact": "lin_demo_2026",
+    "publisher_id": "5c78765dfe7a4e95bdacfab4bfde9a50",
+    "manage_code_hash": "scrypt:32768:8:1$zwaRhPbCXABUF6bc$e1ae6134bb6ab5b43f4eed480177b73ab75ec638b7dee19a65e0edde9bbd6c21beee6012bbab55558da0ae5b52f5f99476804cb59b3624c3b5cef70db26923cc"
   },
   {
     "id": 4,
@@ -58,7 +64,9 @@
     "contact_type": "phone",
     "contact": "13912345678",
     "status": "open",
-    "created_at": "2026-12-18 08:45"
+    "created_at": "2026-12-18 08:45",
+    "publisher_id": "6b460701052145b38c322e2e9878c91f",
+    "manage_code_hash": "scrypt:32768:8:1$6tfiPGJM34sWVohi$6652ee25aa6d4779c0811c5806287332b3e946d7d0973d66b2a7eb46ebfb955b4b9ce09f78c5af30fa1e9d2d0b5ae4a8f51d376e6cd4cfbe062a42a1c2fe0db3"
   },
   {
     "id": 5,
@@ -77,7 +85,9 @@
     "claim_id": 2,
     "claimed_by_name": "吴同学",
     "claimed_contact_type": "phone",
-    "claimed_contact": "13800138000"
+    "claimed_contact": "13800138000",
+    "publisher_id": "bb82076150f44feabab4a43e130c53cd",
+    "manage_code_hash": "scrypt:32768:8:1$HwAOtDKOiQQc8KKV$ead4098e7eacd61590e209b5856a735648d0f269537a5a89d7383077f12a0a1422891cbad1a449754b9a8674f549124db62bc75639054f6f9074e082eeec762f"
   },
   {
     "id": 6,
@@ -91,6 +101,8 @@
     "contact_type": "wechat",
     "contact": "sun_demo_2026",
     "status": "open",
-    "created_at": "2026-12-16 16:40"
+    "created_at": "2026-12-16 16:40",
+    "publisher_id": "a57521c72bc94766ae3acf8cf28dcc55",
+    "manage_code_hash": "scrypt:32768:8:1$zw0t8BPOq1DHo44x$714c44275eb287943ac427894c7e8c1a26f997bb5d8789c6d110f3b2fe3abcd2319e9e8a23a7221f5f3e4c192bbdef51191c1d33379435b1e4f3ac86aed19ca0"
   }
 ]

@@ -62,4 +62,11 @@
             });
         });
     });
+
+    // 4. 发布者管理码：输入时自动转为大写，便于核对
+    document.querySelectorAll("[data-manage-code]").forEach(function (input) {
+        input.addEventListener("input", function () {
+            input.value = input.value.toUpperCase();
+        });
+    });
 })();

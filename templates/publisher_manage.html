@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}发布者管理{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <p class="eyebrow eyebrow-dark">MY POSTS</p>
+    <h1>我的发布</h1>
+    <p>这里只显示当前管理码名下的失物和拾物信息。点击“编辑信息”即可修改，保存后会立即同步到失物广场。</p>
+</div>
+
+<div class="manage-overview" aria-label="我的发布统计">
+    <div class="manage-stat">
+        <strong>{{ stats.total }}</strong>
+        <span>全部发布</span>
+    </div>
+    <div class="manage-stat">
+        <strong>{{ stats.found }}</strong>
+        <span>拾物招领</span>
+    </div>
+    <div class="manage-stat">
+        <strong>{{ stats.lost }}</strong>
+        <span>寻物启事</span>
+    </div>
+    <div class="manage-stat">
+        <strong>{{ stats.claimed }}</strong>
+        <span>已完成登记</span>
+    </div>
+</div>
+
+<div class="manage-toolbar">
+    <p>进行中 {{ stats.open }} 条 · 已完成 {{ stats.claimed }} 条</p>
+    <div class="manage-toolbar-actions">
+        <a class="btn btn-primary" href="{{ url_for('publish') }}"><span aria-hidden="true">＋</span> 发布新信息</a>
+        <form method="post" action="{{ url_for('publisher_logout') }}">
+            <button class="btn btn-outline" type="submit">退出管理</button>
+        </form>
+    </div>
+</div>
+
+{% if items %}
+<div class="manage-list">
+    {% for item in items %}
+    <article class="manage-item">
+        <div class="manage-item-main">
+            <div class="badge-group">
+                <span class="badge badge-{{ item.type }}">{{ ITEM_TYPES.get(item.type, {}).get('label', '其他') }}</span>
+                <span class="badge badge-status-{{ item.status }}">{{ status_label(item) }}</span>
+            </div>
+            <h2><a href="{{ url_for('detail', item_id=item.id) }}">{{ item.title }}</a></h2>
+            <p class="manage-item-desc">{{ item.description }}</p>
+            <dl class="manage-item-meta">
+                <div>
+                    <dt>拾到 / 丢失地点</dt>
+                    <dd>{{ item.location }}</dd>
+                </div>
+                <div>
+                    <dt>发生日期</dt>
+                    <dd>{{ item.event_date }}</dd>
+                </div>
+                <div>
+                    <dt>发布 / 修改时间</dt>
+                    <dd>{{ item.created_at }}{% if item.updated_at %} · 更新于 {{ item.updated_at }}{% endif %}</dd>
+                </div>
+            </dl>
+        </div>
+        <div class="manage-item-actions">
+            <a class="btn btn-primary" href="{{ url_for('publisher_edit', item_id=item.id) }}">编辑信息 <span aria-hidden="true">→</span></a>
+            <a class="btn btn-outline" href="{{ url_for('detail', item_id=item.id) }}">查看详情</a>
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+    <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 14h28v24H10z"></path>
+            <path d="M16 14V9h16v5M10 22h28M20 27h8"></path>
+        </svg>
+    </div>
+    <h3>还没有发布信息</h3>
+    <p>发布一条拾物招领或寻物启事，它会自动出现在这里，之后可以随时回来修改。</p>
+    <div class="empty-actions">
+        <a class="btn btn-primary" href="{{ url_for('publish') }}">发布第一条信息</a>
+        <a class="btn btn-outline" href="{{ url_for('index') }}">先去失物广场看看</a>
+    </div>
+</div>
+{% endif %}
+
+<p class="manage-privacy">当前浏览器会保持登录状态，直到你点击“退出管理”或清除浏览器 Cookie。请不要在公共电脑上保持登录。</p>
+{% endblock %}

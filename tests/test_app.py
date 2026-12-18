@@ -7,6 +7,7 @@
 测试使用临时目录中的 JSON 副本，不会改动 data/ 下的示例数据。
 """
 import os
+import re
 import shutil
 import sys
 import unittest
@@ -65,6 +66,15 @@ class LostFoundTestCase(unittest.TestCase):
             "contact_type": "phone",
             "contact": "13800138000",
         }
+        data.update(overrides)
+        return data
+
+    def login_publisher(self, code):
+        return self.client.post("/publisher", data={"manage_code": code})
+
+    def edit_form_for(self, item_id, **overrides):
+        item = app_module.find_item(self.load_items(), item_id)
+        data = app_module.publish_form_from_item(item)
         data.update(overrides)
         return data
 
@@ -167,6 +177,234 @@ class LostFoundTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("请输入有效的邮箱地址", self.text(response))
         self.assertEqual(len(self.load_items()), 6)
+
+    # ---------- 发布者管理 ----------
+    def test_publisher_access_page_and_bad_codes(self):
+        response = self.client.get("/publisher")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("输入发布者管理码", page)
+
+        response = self.client.post("/publisher", data={"manage_code": "ABCD-EFGH"})
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("管理码不正确", page)
+
+        response = self.client.post("/publisher", data={"manage_code": "123"})
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("管理码应为 8 位", page)
+
+        response = self.client.get("/publisher/manage")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/publisher"))
+
+        # 小写、去掉连字符也能识别同一枚管理码。
+        response = self.client.post("/publisher", data={"manage_code": "demo0001"})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/publisher/manage"))
+
+    def test_publisher_manage_lists_only_own_items(self):
+        self.login_publisher("DEMO-0001")
+        response = self.client.get("/publisher/manage")
+        page = self.text(response)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("我的发布", page)
+        self.assertIn("图书馆三楼拾到一副白色蓝牙耳机", page)
+        self.assertIn("/publisher/items/1/edit", page)
+        self.assertNotIn("寻找校园卡：学号尾号 0421", page)
+        self.assertNotIn("/publisher/items/2/edit", page)
+
+        own_detail = self.text(self.client.get("/item/1"))
+        self.assertIn("这是你发布的信息", own_detail)
+        self.assertIn("编辑这条信息", own_detail)
+        other_detail = self.text(self.client.get("/item/2"))
+        self.assertNotIn("这是你发布的信息", other_detail)
+
+    def test_publisher_can_edit_own_found_item(self):
+        self.login_publisher("DEMO-0001")
+        before = app_module.find_item(self.load_items(), 1)
+
+        response = self.client.get("/publisher/items/1/edit")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("修改这条失物 / 拾物信息", page)
+        self.assertIn("信息类型发布后不可修改", page)
+        self.assertIn("图书馆三楼拾到一副白色蓝牙耳机", page)
+
+        data = self.edit_form_for(
+            1,
+            title="图书馆三楼拾到一副白色蓝牙耳机（已更新）",
+            location="图书馆三楼自习区 7 号桌",
+            description="更新后的描述：耳机仍在图书馆一楼服务台，请失主描述耳机盒内侧划痕等细节后认领。",
+            contact_type="email",
+            contact="li_updated@example.com",
+        )
+        response = self.client.post("/publisher/items/1/edit", data=data)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/publisher/manage"))
+
+        page = self.text(self.client.get(response.headers["Location"]))
+        self.assertIn("修改已保存", page)
+        self.assertIn("图书馆三楼拾到一副白色蓝牙耳机（已更新）", page)
+
+        after = app_module.find_item(self.load_items(), 1)
+        self.assertEqual(after["title"], "图书馆三楼拾到一副白色蓝牙耳机（已更新）")
+        self.assertEqual(after["location"], "图书馆三楼自习区 7 号桌")
+        self.assertEqual(after["contact"], "li_updated@example.com")
+        self.assertEqual(after["status"], "open")
+        self.assertEqual(after["type"], "found")
+        self.assertEqual(after["created_at"], before["created_at"])
+        self.assertEqual(after["publisher_id"], before["publisher_id"])
+        self.assertEqual(after["manage_code_hash"], before["manage_code_hash"])
+        self.assertTrue(after["updated_at"])
+
+        detail_page = self.text(self.client.get("/item/1"))
+        self.assertIn("图书馆三楼拾到一副白色蓝牙耳机（已更新）", detail_page)
+        self.assertIn("更新于", detail_page)
+
+    def test_publisher_can_edit_own_lost_item_and_keeps_claim_record(self):
+        self.login_publisher("DEMO-0005")
+        before = app_module.find_item(self.load_items(), 5)
+        claims_before = self.load_claims()
+
+        data = self.edit_form_for(
+            5,
+            title="寻找《线性代数》笔记（已补充线索）",
+            location="教学楼 B 座 204 教室第三排",
+            description="补充说明：笔记封面右下角写着“周”字，内夹本学期课程表，可能落在第三排课桌抽屉里。",
+            contact_type="phone",
+            contact="13800138000",
+        )
+        response = self.client.post("/publisher/items/5/edit", data=data)
+        self.assertEqual(response.status_code, 302)
+
+        after = app_module.find_item(self.load_items(), 5)
+        self.assertEqual(after["title"], "寻找《线性代数》笔记（已补充线索）")
+        self.assertEqual(after["type"], "lost")
+        self.assertEqual(after["status"], "claimed")
+        self.assertEqual(after["claim_id"], before["claim_id"])
+        self.assertEqual(after["claimed_by_name"], before["claimed_by_name"])
+        self.assertEqual(after["claimed_at"], before["claimed_at"])
+        self.assertEqual(after["created_at"], before["created_at"])
+        self.assertEqual(after["publisher_id"], before["publisher_id"])
+        self.assertTrue(after["updated_at"])
+        self.assertEqual(self.load_claims(), claims_before)
+
+    def test_publisher_cannot_edit_another_publishers_item(self):
+        response = self.client.get("/publisher/items/2/edit")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/publisher"))
+
+        self.login_publisher("DEMO-0001")
+        before = app_module.find_item(self.load_items(), 2)
+
+        response = self.client.get("/publisher/items/2/edit")
+        page = self.text(response)
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("只能编辑自己的发布", page)
+        self.assertIn("403", page)
+
+        response = self.client.post(
+            "/publisher/items/2/edit",
+            data=self.edit_form_for(2, title="被篡改的标题"),
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            app_module.find_item(self.load_items(), 2)["title"], before["title"]
+        )
+
+    def test_publisher_edit_validation_and_type_is_immutable(self):
+        self.login_publisher("DEMO-0001")
+        before = app_module.find_item(self.load_items(), 1)
+
+        bad_data = self.edit_form_for(
+            1, title="x", description="太短", contact_type="phone", contact="12345"
+        )
+        response = self.client.post("/publisher/items/1/edit", data=bad_data)
+        page = self.text(response)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("保存失败", page)
+        self.assertIn("物品名称至少需要 2 个字符", page)
+        self.assertIn("物品描述至少需要 10 个字符", page)
+        self.assertIn("请输入 11 位手机号", page)
+        self.assertEqual(
+            app_module.find_item(self.load_items(), 1)["title"], before["title"]
+        )
+
+        # 即使请求里把 type 改成 lost，服务端也保持原来的 found。
+        good_data = self.edit_form_for(
+            1, type="lost", title="图书馆三楼拾到一副白色蓝牙耳机（类型不变）"
+        )
+        response = self.client.post("/publisher/items/1/edit", data=good_data)
+        self.assertEqual(response.status_code, 302)
+        after = app_module.find_item(self.load_items(), 1)
+        self.assertEqual(after["type"], "found")
+        self.assertEqual(after["title"], "图书馆三楼拾到一副白色蓝牙耳机（类型不变）")
+
+    def test_first_publish_creates_manage_code_and_dashboard(self):
+        response = self.client.post("/publish", data=self.valid_publish_form())
+        self.assertEqual(response.status_code, 302)
+        page = self.text(self.client.get(response.headers["Location"]))
+        self.assertIn("发布成功", page)
+        self.assertIn("发布者管理码是", page)
+        self.assertIn("这是你发布的信息", page)
+
+        match = re.search(r"发布者管理码是 ([A-Z0-9-]+)", page)
+        self.assertIsNotNone(match)
+        code = match.group(1)
+        self.assertEqual(len(app_module.normalize_manage_code(code)), 8)
+
+        new_item = app_module.find_item(self.load_items(), 7)
+        self.assertTrue(new_item["publisher_id"])
+        self.assertTrue(new_item["manage_code_hash"])
+        self.assertNotIn("manage_code", new_item)
+        self.assertNotIn(code, new_item["manage_code_hash"])
+
+        page = self.text(self.client.get("/publisher/manage"))
+        self.assertIn("测试：操场拾到一只黑色水杯", page)
+
+        response = self.client.post("/publisher/logout")
+        self.assertEqual(response.status_code, 302)
+        response = self.client.get("/publisher/manage")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.headers["Location"].endswith("/publisher"))
+
+        # 退出后凭发布时拿到的管理码重新登录，仍能看到同一条信息。
+        response = self.client.post("/publisher", data={"manage_code": code.lower()})
+        self.assertEqual(response.status_code, 302)
+        page = self.text(self.client.get("/publisher/manage"))
+        self.assertIn("测试：操场拾到一只黑色水杯", page)
+
+    def test_publishing_while_logged_in_reuses_publisher_identity(self):
+        self.login_publisher("DEMO-0001")
+        original = app_module.find_item(self.load_items(), 1)
+
+        response = self.client.post("/publish", data=self.valid_publish_form())
+        self.assertEqual(response.status_code, 302)
+        new_item = app_module.find_item(self.load_items(), 7)
+        self.assertEqual(new_item["publisher_id"], original["publisher_id"])
+        self.assertEqual(new_item["manage_code_hash"], original["manage_code_hash"])
+
+        page = self.text(self.client.get("/publisher/manage"))
+        self.assertIn("图书馆三楼拾到一副白色蓝牙耳机", page)
+        self.assertIn("测试：操场拾到一只黑色水杯", page)
+        self.assertNotIn("寻找校园卡：学号尾号 0421", page)
+
+    def test_api_hides_publisher_credentials(self):
+        payload = self.client.get("/api/items").get_json()
+        for item in payload["items"]:
+            self.assertNotIn("publisher_id", item)
+            self.assertNotIn("manage_code_hash", item)
+
+        payload = self.client.get("/api/items/1").get_json()
+        self.assertNotIn("publisher_id", payload["item"])
+        self.assertNotIn("manage_code_hash", payload["item"])
+
+        page = self.text(self.client.get("/item/1"))
+        self.assertNotIn("manage_code_hash", page)
+        self.assertNotIn("publisher_id", page)
 
     # ---------- 认领 / 归还 ----------
     def test_claim_marks_item_and_saves_record(self):

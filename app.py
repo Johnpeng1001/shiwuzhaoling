@@ -6,7 +6,8 @@
     2. 发布拾物招领或寻物启事（服务端表单校验）
     3. 查看详情，提交认领 / 归还登记（服务端表单校验）
     4. 登记后自动更新信息状态，并保留认领记录
-    5. JSON 接口：/api/items、/api/items/<id>
+    5. 发布者管理：凭管理码登录，查看并编辑自己的失物 / 拾物信息
+    6. JSON 接口：/api/items、/api/items/<id>
 
 运行方法：
     pip install -r requirements.txt
@@ -16,12 +17,14 @@
 import json
 import os
 import re
+import secrets
 import threading
 import uuid
 from datetime import date, datetime
 
 from flask import (Flask, abort, flash, jsonify, redirect, render_template,
-                   request, url_for)
+                   request, session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -77,7 +80,18 @@ CONTACT_TYPES = {
 
 STATUS_VALUES = ("open", "claimed")
 
+# 发布者身份：发布时自动生成管理码，服务端只保存哈希；发布者凭管理码登录管理页。
+PUBLISH_FIELDS = (
+    "type", "title", "category", "location", "event_date", "description",
+    "publisher_name", "contact_type", "contact",
+)
+MANAGE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+MANAGE_CODE_LENGTH = 8
+PUBLISHER_ID_KEY = "publisher_id"
+INTERNAL_ITEM_FIELDS = ("publisher_id", "manage_code_hash")
+
 PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
+
 WECHAT_RE = re.compile(r"^[A-Za-z][-_A-Za-z0-9]{5,19}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 STUDENT_ID_RE = re.compile(r"^[A-Za-z0-9]{6,20}$")
@@ -127,7 +141,89 @@ def now_text():
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
+# ---------- 发布者身份与管理码 ----------
+def normalize_manage_code(code):
+    """去掉空格、连字符并转为大写，便于发布者输入管理码。"""
+    return re.sub(r"[^A-Za-z0-9]", "", code or "").upper()
+
+
+def generate_manage_code():
+    """生成 8 位管理码，展示为 XXXX-XXXX，去掉易混淆的 0/O、1/I。"""
+    groups = [
+        "".join(secrets.choice(MANAGE_CODE_ALPHABET) for _ in range(4))
+        for _ in range(2)
+    ]
+    return "-".join(groups)
+
+
+def find_publisher_by_code(items, code):
+    """根据管理码查找发布者编号；没有匹配时返回 None。
+
+    管理码在数据文件中只保存哈希，因此这里逐条校验。按发布者去重，
+    同一发布者的多条信息只校验一次。
+    """
+    normalized = normalize_manage_code(code)
+    if not normalized:
+        return None
+    seen = set()
+    for item in items:
+        publisher_id = item.get("publisher_id")
+
+        code_hash = item.get("manage_code_hash")
+        if not publisher_id or not code_hash:
+            continue
+        key = (publisher_id, code_hash)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if check_password_hash(code_hash, normalized):
+                return publisher_id
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def create_manage_code(items):
+    """生成不与现有发布者重复的管理码。"""
+    while True:
+        code = generate_manage_code()
+        if find_publisher_by_code(items, code) is None:
+            return code
+
+
+def current_publisher(items):
+    """读取当前会话中的发布者；会话里的发布者已不存在时返回 None。"""
+    publisher_id = session.get(PUBLISHER_ID_KEY)
+    if not publisher_id:
+        return None
+    for item in items:
+        if item.get("publisher_id") != publisher_id:
+            continue
+        code_hash = item.get("manage_code_hash")
+        if code_hash:
+            return {"id": publisher_id, "manage_code_hash": code_hash}
+    return None
+
+
+def public_item(item):
+    """返回给前端 / JSON 接口前的信息，过滤管理码等内部字段。"""
+    return {
+        key: value for key, value in item.items()
+        if key not in INTERNAL_ITEM_FIELDS
+    }
+
+
+def publish_form_from_item(item):
+    """把已有信息转换成发布 / 编辑表单的字段集合。"""
+    return {
+        field: str(item.get(field, "") or "")
+        for field in PUBLISH_FIELDS
+    }
+
+
 def find_item(items, item_id):
+
     """按编号查找信息，找不到返回 None。"""
     return next((item for item in items if item.get("id") == item_id), None)
 
@@ -162,6 +258,7 @@ def item_type_meta(item):
 def status_label(item):
     """状态文字随信息类型变化：待认领 / 已认领、寻找中 / 已找回。"""
     meta = item_type_meta(item)
+
     return meta["done_label"] if item.get("status") == "claimed" else meta["wait_label"]
 
 
@@ -384,6 +481,7 @@ def inject_globals():
 @app.route("/")
 def index():
     all_items = load_json(ITEMS_FILE, [])
+
     filters = parse_filters(request.args)
     items = filter_items(all_items, filters)
     stats = {
@@ -407,7 +505,14 @@ def detail(item_id):
     item = find_item(items, item_id)
     if item is None:
         abort(404)
-    return render_template("detail.html", item=item, meta=item_type_meta(item))
+    publisher = current_publisher(items)
+    can_manage = bool(
+        publisher and item.get("publisher_id") == publisher["id"]
+    )
+    return render_template(
+        "detail.html", item=item, meta=item_type_meta(item),
+        can_manage=can_manage,
+    )
 
 
 # ---------- 路由 3：发布信息（GET 显示表单 / POST 提交） ----------
@@ -419,18 +524,45 @@ def publish():
             flash("发布失败：请检查下面标出的内容。", "error")
             return render_template("publish.html", form=values, errors=errors)
 
+        new_manage_code = None
         with DATA_LOCK:
             items = load_json(ITEMS_FILE, [])
+            publisher = current_publisher(items)
+            if publisher is None:
+                # 首次发布：创建新的发布者身份，并只在本次提示中展示管理码。
+                new_manage_code = create_manage_code(items)
+                publisher_id = uuid.uuid4().hex
+                code_hash = generate_password_hash(
+                    normalize_manage_code(new_manage_code)
+                )
+            else:
+                publisher_id = publisher["id"]
+                code_hash = publisher["manage_code_hash"]
+
             item = {
                 "id": next_id(items),
                 **values,
                 "status": "open",
                 "created_at": now_text(),
+                "publisher_id": publisher_id,
+                "manage_code_hash": code_hash,
             }
             items.append(item)
             save_json(ITEMS_FILE, items)
 
-        flash("发布成功！你的信息已经出现在失物广场，感谢你的热心。", "success")
+        # 发布者在本浏览器内自动进入管理状态；换设备时可用管理码重新进入。
+        session[PUBLISHER_ID_KEY] = publisher_id
+        if new_manage_code:
+            flash(
+                "发布成功！你的发布者管理码是 {}，请妥善保存；"
+                "之后可凭它编辑自己发布的失物和拾物信息。".format(new_manage_code),
+                "success",
+            )
+        else:
+            flash(
+                "发布成功！这条信息已归入你的发布者管理，可在“发布者管理”中编辑。",
+                "success",
+            )
         return redirect(url_for("detail", item_id=item["id"]))
 
     return render_template("publish.html", form=blank_publish_form(), errors={})
@@ -500,13 +632,127 @@ def claim(item_id):
     )
 
 
-# ---------- 路由 5：认领指南 ----------
+# ---------- 路由 5：发布者管理入口（输入管理码） ----------
+@app.route("/publisher", methods=["GET", "POST"])
+def publisher_access():
+    items = load_json(ITEMS_FILE, [])
+
+    if request.method == "POST":
+        raw_code = request.form.get("manage_code", "")
+        normalized = normalize_manage_code(raw_code)
+        if not normalized:
+            flash("请输入发布者管理码。", "error")
+        elif len(normalized) != MANAGE_CODE_LENGTH:
+            flash("管理码应为 8 位字母或数字，请核对后重试。", "error")
+        else:
+            publisher_id = find_publisher_by_code(items, normalized)
+            if publisher_id is None:
+                flash("管理码不正确，请核对后重试。", "error")
+            else:
+                session[PUBLISHER_ID_KEY] = publisher_id
+                flash("管理码验证成功，已进入发布者管理。", "success")
+                return redirect(url_for("publisher_manage"))
+        return render_template("publisher_access.html")
+
+    if current_publisher(items) is not None:
+        return redirect(url_for("publisher_manage"))
+    session.pop(PUBLISHER_ID_KEY, None)
+    return render_template("publisher_access.html")
+
+
+# ---------- 路由 6：发布者管理首页（只列出自己的信息） ----------
+@app.route("/publisher/manage")
+def publisher_manage():
+    items = load_json(ITEMS_FILE, [])
+    publisher = current_publisher(items)
+    if publisher is None:
+        session.pop(PUBLISHER_ID_KEY, None)
+        flash("请先输入发布者管理码，再查看自己的发布。", "info")
+        return redirect(url_for("publisher_access"))
+
+    own_items = [
+        item for item in items
+        if item.get("publisher_id") == publisher["id"]
+    ]
+    own_items.sort(
+        key=lambda item: (str(item.get("created_at", "")), item.get("id", 0)),
+        reverse=True,
+    )
+    stats = {
+        "total": len(own_items),
+        "open": sum(1 for item in own_items if item.get("status") == "open"),
+        "claimed": sum(1 for item in own_items if item.get("status") == "claimed"),
+        "found": sum(1 for item in own_items if item.get("type") == "found"),
+        "lost": sum(1 for item in own_items if item.get("type") == "lost"),
+    }
+    return render_template(
+        "publisher_manage.html", items=own_items, stats=stats
+    )
+
+
+# ---------- 路由 7：发布者编辑自己的信息 ----------
+@app.route("/publisher/items/<int:item_id>/edit", methods=["GET", "POST"])
+def publisher_edit(item_id):
+    items = load_json(ITEMS_FILE, [])
+    item = find_item(items, item_id)
+    if item is None:
+        abort(404)
+
+    publisher = current_publisher(items)
+    if publisher is None:
+        session.pop(PUBLISHER_ID_KEY, None)
+        flash("请先输入发布者管理码，再编辑自己的发布。", "info")
+        return redirect(url_for("publisher_access"))
+    if item.get("publisher_id") != publisher["id"]:
+        abort(403)
+
+    if request.method == "POST":
+        # 信息类型发布后不可修改，避免改变一条已登记信息的业务含义。
+        form_data = request.form.to_dict()
+        form_data["type"] = item.get("type") or ""
+        values, errors = validate_publish(form_data)
+        if errors:
+            flash("保存失败：请检查下面标出的内容。", "error")
+            return render_template(
+                "publish.html", form=values, errors=errors,
+                editing=True, item=item,
+            )
+
+        with DATA_LOCK:
+            latest_items = load_json(ITEMS_FILE, [])
+            current = find_item(latest_items, item_id)
+            if current is None:
+                abort(404)
+            if current.get("publisher_id") != publisher["id"]:
+                abort(403)
+            current.update(values)
+            current["updated_at"] = now_text()
+            save_json(ITEMS_FILE, latest_items)
+
+        flash("修改已保存，失物广场上的信息已同步更新。", "success")
+        return redirect(url_for("publisher_manage"))
+
+    return render_template(
+        "publish.html", form=publish_form_from_item(item), errors={},
+        editing=True, item=item,
+    )
+
+
+# ---------- 路由 8：退出发布者管理 ----------
+@app.route("/publisher/logout", methods=["POST"])
+def publisher_logout():
+    session.pop(PUBLISHER_ID_KEY, None)
+    flash("已退出发布者管理。下次编辑需要重新输入管理码。", "info")
+    return redirect(url_for("publisher_access"))
+
+
+# ---------- 路由 9：认领指南 ----------
 @app.route("/guide")
 def guide():
     return render_template("guide.html")
 
 
-# ---------- 路由 6：JSON 接口（给移动端 / 小程序预留） ----------
+# ---------- 路由 10：JSON 接口（给移动端 / 小程序预留） ----------
 @app.route("/api/items")
 def api_items():
     items = load_json(ITEMS_FILE, [])
@@ -516,7 +762,7 @@ def api_items():
         "code": 0,
         "count": len(result),
         "filters": filters,
-        "items": result,
+        "items": [public_item(item) for item in result],
     })
 
 
@@ -526,13 +772,18 @@ def api_item(item_id):
     item = find_item(items, item_id)
     if item is None:
         return jsonify({"code": 404, "message": "信息不存在"}), 404
-    return jsonify({"code": 0, "item": item})
+    return jsonify({"code": 0, "item": public_item(item)})
 
 
-# ---------- 自定义 404 页面 ----------
+# ---------- 自定义 404 / 403 页面 ----------
 @app.errorhandler(404)
 def page_not_found(error):
     return render_template("404.html"), 404
+
+
+@app.errorhandler(403)
+def forbidden(error):
+    return render_template("403.html"), 403
 
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}无权操作{% endblock %}
+{% block content %}
+<section class="empty-state empty-state-404">
+    <p class="error-code" aria-hidden="true">403</p>
+    <h1>只能编辑自己的发布</h1>
+    <p>这条信息不属于当前管理码名下的发布，因此不能查看编辑页或保存修改。请回到“发布者管理”，选择自己的信息。</p>
+    <div class="empty-actions">
+        <a class="btn btn-primary" href="{{ url_for('publisher_manage') }}">返回发布者管理</a>
+        <a class="btn btn-outline" href="{{ url_for('index') }}">回到失物广场</a>
+    </div>
+</section>
+{% endblock %}

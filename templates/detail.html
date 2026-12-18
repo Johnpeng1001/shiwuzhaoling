@@ -12,7 +12,7 @@
                 <span class="badge badge-{{ item.type }}">{{ meta.label }}</span>
                 <span class="badge badge-status-{{ item.status }}">{{ status_label(item) }}</span>
             </div>
-            <span class="detail-created">发布于 {{ item.created_at }}</span>
+            <span class="detail-created">发布于 {{ item.created_at }}{% if item.updated_at %} · 更新于 {{ item.updated_at }}{% endif %}</span>
         </div>
 
         <h1>{{ item.title }}</h1>
@@ -125,6 +125,20 @@
             <p class="card-kicker">发布者</p>
             <p class="side-owner">{{ item.publisher_name }} · {{ CONTACT_TYPES.get(item.contact_type, '联系方式') }}</p>
             <p class="contact-value contact-value-small">{{ item.contact }}</p>
+        </div>
+        {% endif %}
+
+        {% if can_manage %}
+        <div class="side-card owner-card">
+            <p class="card-kicker">PUBLISHER TOOLS</p>
+            <h2>这是你发布的信息</h2>
+            <p>你可以修改物品描述、地点或联系方式，保存后会立即同步到失物广场。</p>
+            <div class="owner-actions">
+                <a class="btn btn-primary btn-block" href="{{ url_for('publisher_edit', item_id=item.id) }}">
+                    编辑这条信息 <span aria-hidden="true">→</span>
+                </a>
+                <a class="btn btn-ghost btn-block" href="{{ url_for('publisher_manage') }}">管理我的全部发布</a>
+            </div>
         </div>
         {% endif %}
 

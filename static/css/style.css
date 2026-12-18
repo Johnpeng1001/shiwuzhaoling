@@ -662,6 +662,12 @@ p {
     padding-left: 38px;
 }
 
+.code-input {
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
 .select-input {
     -webkit-appearance: none;
     appearance: none;
@@ -1222,6 +1228,34 @@ textarea.input {
     line-height: 1.6;
 }
 
+.owner-card {
+    background: #f1f7f3;
+    border-color: #cfe1d7;
+}
+
+.owner-card .card-kicker {
+    color: #4f7f69;
+}
+
+.owner-card h2 {
+    margin-bottom: 8px;
+    font-size: 19px;
+}
+
+.owner-card p:not(.card-kicker) {
+    margin: 0;
+    color: #586b61;
+    font-size: 12.5px;
+    line-height: 1.75;
+}
+
+.owner-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 15px;
+}
+
 .safety-card {
     background: #fcfaf5;
 }
@@ -1306,7 +1340,8 @@ textarea.input {
 
 /* 表单布局 */
 .publish-layout,
-.claim-layout {
+.claim-layout,
+.publisher-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 310px;
     gap: 22px;
@@ -1494,6 +1529,35 @@ textarea.input {
     transform: rotate(-45deg);
 }
 
+.type-options.is-locked .type-option {
+    cursor: default;
+}
+
+.type-options.is-locked .type-option:hover,
+.type-options.is-locked .type-option.is-selected:hover {
+    transform: none;
+}
+
+.type-options.is-locked .type-option:hover {
+    background: #fdfbf7;
+    border-color: #ddd5c7;
+}
+
+.type-options.is-locked .type-option.is-selected:hover {
+    background: #fff7f2;
+    border-color: #e37b55;
+}
+
+.locked-type-note {
+    padding: 8px 11px;
+    margin: 0;
+    color: #7a6a54;
+    font-size: 12px;
+    line-height: 1.65;
+    background: #f7f2e8;
+    border-radius: 9px;
+}
+
 /* 表单字段 */
 .field {
     display: flex;
@@ -1626,6 +1690,13 @@ textarea.input {
     margin: 0 0 10px;
     font-size: 16px;
     letter-spacing: -0.01em;
+}
+
+.tip-text {
+    margin: 0 0 14px;
+    color: #6d6558;
+    font-size: 12.5px;
+    line-height: 1.8;
 }
 
 .tip-list {
@@ -1761,6 +1832,156 @@ textarea.input {
 
 .claim-summary-link {
     flex: 0 0 auto;
+}
+
+/* 发布者管理 */
+.manage-overview {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.manage-stat {
+    padding: 18px 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    box-shadow: var(--shadow-sm);
+}
+
+.manage-stat strong {
+    display: block;
+    color: var(--brand);
+    font-size: 30px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+}
+
+.manage-stat span {
+    display: block;
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.manage-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 18px;
+    margin-bottom: 16px;
+    background: rgba(255, 253, 248, 0.7);
+    border: 1px dashed #d8cfbf;
+    border-radius: 16px;
+}
+
+.manage-toolbar p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.manage-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.manage-toolbar-actions form {
+    margin: 0;
+}
+
+.manage-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.manage-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 22px;
+    align-items: center;
+    padding: 24px 26px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow-sm);
+}
+
+.manage-item .badge-group {
+    margin-bottom: 10px;
+}
+
+.manage-item h2 {
+    margin: 0 0 8px;
+    font-size: 21px;
+    line-height: 1.45;
+    letter-spacing: -0.015em;
+}
+
+.manage-item h2 a {
+    color: var(--ink);
+}
+
+.manage-item h2 a:hover {
+    color: var(--brand-2);
+}
+
+.manage-item-desc {
+    display: -webkit-box;
+    margin: 0 0 14px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.8;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.manage-item-meta {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr) minmax(0, 1fr);
+    gap: 12px;
+    padding-top: 13px;
+    margin: 0;
+    border-top: 1px dashed #ded7ca;
+}
+
+.manage-item-meta dt {
+    margin-bottom: 2px;
+    color: #9aa39e;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+}
+
+.manage-item-meta dd {
+    margin: 0;
+    color: #41504a;
+    font-size: 12.5px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.manage-item-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 132px;
+}
+
+.manage-privacy {
+    margin: 18px 2px 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.8;
 }
 
 /* 认领指南 */
@@ -2042,8 +2263,13 @@ textarea.input {
 
     .detail-layout,
     .publish-layout,
-    .claim-layout {
+    .claim-layout,
+    .publisher-layout {
         grid-template-columns: 1fr;
+    }
+
+    .manage-overview {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .side-stack {
@@ -2117,6 +2343,22 @@ textarea.input {
         grid-column: auto;
     }
 
+    .manage-toolbar {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .manage-item {
+        grid-template-columns: 1fr;
+        align-items: start;
+    }
+
+    .manage-item-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+
     .detail-main,
     .form-card,
     .guide-card,
@@ -2173,6 +2415,7 @@ textarea.input {
     }
 
     .main-nav {
+        flex-wrap: wrap;
         justify-content: space-between;
         width: 100%;
         gap: 2px;
@@ -2186,6 +2429,10 @@ textarea.input {
     .btn-nav {
         padding: 8px 12px;
         font-size: 12.5px;
+    }
+
+    .main-nav .btn-nav {
+        margin-left: auto;
     }
 
     .brand-text strong {
@@ -2244,6 +2491,37 @@ textarea.input {
 
     .item-meta {
         grid-template-columns: 1fr;
+    }
+
+    .manage-item {
+        padding: 20px;
+        border-radius: 20px;
+    }
+
+    .manage-item-meta {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .manage-item-actions {
+        width: 100%;
+    }
+
+    .manage-item-actions .btn {
+        flex: 1 1 auto;
+    }
+
+    .manage-toolbar-actions {
+        width: 100%;
+    }
+
+    .manage-toolbar-actions form {
+        display: flex;
+        flex: 1 1 auto;
+    }
+
+    .manage-toolbar-actions form .btn {
+        width: 100%;
     }
 
     .detail-topline {

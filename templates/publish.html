@@ -1,13 +1,15 @@
 {% extends "base.html" %}
-{% block title %}发布信息{% endblock %}
+{% block title %}{{ '编辑信息' if editing|default(false) else '发布信息' }}{% endblock %}
 {% block content %}
+{% set is_edit = editing|default(false) %}
 <div class="page-heading">
-    <p class="eyebrow eyebrow-dark">SHARE A CLUE</p>
-    <h1>发布一条失物 / 拾物信息</h1>
-    <p>说清楚“是什么、在哪里、什么时候”，能大大提高找回的概率。提交后由服务端统一校验。</p>
+    <p class="eyebrow eyebrow-dark">{{ 'EDIT A CLUE' if is_edit else 'SHARE A CLUE' }}</p>
+    <h1>{{ '修改这条失物 / 拾物信息' if is_edit else '发布一条失物 / 拾物信息' }}</h1>
+    <p>{% if is_edit %}修改并保存后，失物广场和详情页会立即展示最新内容。信息类型、登记状态和已有的认领记录不会被改动。{% else %}说清楚“是什么、在哪里、什么时候”，能大大提高找回的概率。提交后由服务端统一校验。{% endif %}</p>
 </div>
 
-<form class="publish-layout" method="post" action="{{ url_for('publish') }}" novalidate>
+<form class="publish-layout" method="post"
+      action="{{ url_for('publisher_edit', item_id=item.id) if is_edit else url_for('publish') }}" novalidate>
     <div class="form-card">
         {% if errors %}
         <div class="form-alert" role="alert">
@@ -24,9 +26,12 @@
                     <p>拾到东西选“拾物招领”，丢了东西选“寻物启事”。</p>
                 </div>
             </div>
-            <div class="type-options" role="radiogroup" aria-label="信息类型">
+            {% if is_edit %}
+            <input type="hidden" name="type" value="{{ item.type }}">
+            {% endif %}
+            <div class="type-options{% if is_edit %} is-locked{% endif %}" role="radiogroup" aria-label="信息类型"{% if is_edit %} aria-disabled="true"{% endif %}>
                 <label class="type-option{% if form.type == 'found' %} is-selected{% endif %}">
-                    <input class="type-radio" type="radio" name="type" value="found"{% if form.type == 'found' %} checked{% endif %}>
+                    <input class="type-radio" type="radio" name="type" value="found"{% if form.type == 'found' %} checked{% endif %}{% if is_edit %} disabled{% endif %}>
                     <span class="type-icon type-icon-found" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
                              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -41,7 +46,7 @@
                     <span class="type-check" aria-hidden="true"></span>
                 </label>
                 <label class="type-option{% if form.type == 'lost' %} is-selected{% endif %}">
-                    <input class="type-radio" type="radio" name="type" value="lost"{% if form.type == 'lost' %} checked{% endif %}>
+                    <input class="type-radio" type="radio" name="type" value="lost"{% if form.type == 'lost' %} checked{% endif %}{% if is_edit %} disabled{% endif %}>
                     <span class="type-icon type-icon-lost" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
                              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -56,6 +61,7 @@
                     <span class="type-check" aria-hidden="true"></span>
                 </label>
             </div>
+            {% if is_edit %}<p class="locked-type-note">信息类型发布后不可修改；如果需要更换类型，请重新发布一条信息。</p>{% endif %}
             {% if errors.type %}<p class="field-error">{{ errors.type }}</p>{% endif %}
         </div>
 
@@ -168,13 +174,28 @@
         </div>
 
         <div class="form-actions">
-            <button class="btn btn-primary btn-lg" type="submit">发布到失物广场 <span aria-hidden="true">→</span></button>
+            <button class="btn btn-primary btn-lg" type="submit">{{ '保存修改' if is_edit else '发布到失物广场' }} <span aria-hidden="true">→</span></button>
+            {% if is_edit %}
+            <a class="btn btn-ghost" href="{{ url_for('publisher_manage') }}">取消编辑</a>
+            {% else %}
             <a class="btn btn-ghost" href="{{ url_for('index') }}">先不发布</a>
+            {% endif %}
         </div>
-        <p class="form-privacy">发布即表示你愿意公开上述称呼与联系方式，仅用于本次失物招领的线下交接。</p>
+        <p class="form-privacy">{{ '保存后，修改内容会立即公开展示。' if is_edit else '发布即表示你愿意公开上述称呼与联系方式，仅用于本次失物招领的线下交接。' }}</p>
     </div>
 
     <aside class="tip-stack" aria-label="发布提示">
+        {% if is_edit %}
+        <div class="tip-card tip-card-warm">
+            <p class="card-kicker">编辑提示</p>
+            <h3>保存后会立即生效</h3>
+            <ul class="mini-list">
+                <li>修改会同步到失物广场和详情页。</li>
+                <li>登记状态、认领人和登记时间保持不变。</li>
+                <li>信息类型如需变更，请重新发布。</li>
+            </ul>
+        </div>
+        {% endif %}
         <div class="tip-card">
             <p class="card-kicker">发布小技巧</p>
             <h2>写清楚，才更容易找回</h2>

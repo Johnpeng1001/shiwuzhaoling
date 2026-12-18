@@ -31,6 +31,8 @@
             <nav class="main-nav" aria-label="主导航">
                 <a class="nav-link{% if request.endpoint in ['index', 'detail', 'claim'] %} is-active{% endif %}"
                    href="{{ url_for('index') }}">失物广场</a>
+                <a class="nav-link{% if request.endpoint in ['publisher_access', 'publisher_manage', 'publisher_edit'] %} is-active{% endif %}"
+                   href="{{ url_for('publisher_access') }}">发布者管理</a>
                 <a class="nav-link{% if request.endpoint == 'guide' %} is-active{% endif %}"
                    href="{{ url_for('guide') }}">认领指南</a>
                 <a class="btn btn-nav{% if request.endpoint == 'publish' %} is-active{% endif %}"
