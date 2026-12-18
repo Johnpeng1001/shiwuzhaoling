@@ -845,6 +845,7 @@ def api_items():
     })
 
 
+
 @app.route("/api/items/<int:item_id>")
 def api_item(item_id):
     items = load_json(ITEMS_FILE, [])
@@ -852,6 +853,7 @@ def api_item(item_id):
     if item is None:
         return jsonify({"code": 404, "message": "信息不存在"}), 404
     return jsonify({"code": 0, "item": item})
+
 
 
 
